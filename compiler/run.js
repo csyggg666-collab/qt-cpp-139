@@ -1,7 +1,11 @@
 // binji/wasm-clang (see LICENSE and LICENSE.llvm). Only in-memory WASI.
 importScripts('shared.js')
 async function readBuffer(name){
- const r=await fetch(name+'.bin')
+ const url=new URL(name+'.bin',self.location.href).href
+ const cache=await self.caches?.open('qt-cpp-139-clang-v1').catch(()=>null)
+ const cached=await cache?.match(url).catch(()=>null)
+ const r=cached||await fetch(url)
+ if(!cached&&r.ok&&cache)await cache.put(url,r.clone()).catch(()=>{})
  if(!r.ok)throw Error('compiler download')
  return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
 }
