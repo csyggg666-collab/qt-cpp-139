@@ -4,10 +4,18 @@ async function readBuffer(name){
  const url=new URL(name+'.bin',self.location.href).href
  const cache=await self.caches?.open('qt-cpp-139-clang-v1').catch(()=>null)
  const cached=await cache?.match(url).catch(()=>null)
- const r=cached||await fetch(url)
- if(!cached&&r.ok&&cache)await cache.put(url,r.clone()).catch(()=>{})
+ if(cached)return new Response(cached.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+ for(let attempt=0;attempt<3;attempt++){
+ try{
+ const r=await fetch(url)
+ 
  if(!r.ok)throw Error('compiler download')
- return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+ const data=await r.arrayBuffer()
+ const result=await new Response(new Response(data).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+ if(cache)await cache.put(url,new Response(data)).catch(()=>{})
+ return result
+ }catch(e){if(attempt===2)throw e;await sleep(2000)}
+ }
 }
 const compileStreaming=async name=>WebAssembly.compile(await readBuffer(name))
 const near=(a,b)=>Math.abs(a-b)<Math.max(.011,.003*Math.abs(b))
