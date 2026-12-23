@@ -1,0 +1,153 @@
+// Limited in-memory Qt test doubles. No native windows or filesystem.
+#include <string>
+#include <vector>
+#include <functional>
+#include <cstdio>
+#include <algorithm>
+namespace Qt {enum{black=1,red,green,yellow,NoPen,NoBrush,LeftButton,AlignCenter,WA_TransparentForMouseEvents};}
+template<class T>T qBound(T a,T x,T b){return std::clamp(x,a,b);}
+struct QString:std::string{
+ using std::string::string;
+ QString(const std::string&s):std::string(s){}
+ bool isEmpty()const{return empty();}
+ QString toHtmlEscaped(){return *this;}
+ QString toUcs4(){return *this;}
+ QString arg(QString a){auto p=find('%');if(p!=npos)replace(p,2,a);return *this;}
+ QString arg(int a){return arg(number(a));}
+ QString arg(QString a,QString b,QString c){return arg(a).arg(b).arg(c);}
+ static QString number(int n){return std::to_string(n);}
+};
+struct QColor{
+ int v; QColor(int c=1):v(c){} bool isValid(){return true;}
+ int red(){return v;}int green(){return 0;}int blue(){return 0;}
+ QString name(){return QString::number(v);}
+};
+int selected=2;
+struct QColorDialog{static QColor getColor(QColor={},void* =nullptr){return selected++;}};
+template<class T>struct QList:std::vector<T>{
+ void append(T t){this->push_back(t);}
+ void enqueue(T t){append(t);}
+ bool isEmpty(){return this->empty();}
+ void removeFirst(){this->erase(this->begin());}
+ T dequeue(){T t=this->front();removeFirst();return t;}
+ T takeFirst(){return dequeue();}
+};
+template<class T>using QQueue=QList<T>;
+struct QStringList:QList<QString>{
+ QStringList(QList<QString> l):QList(l){}
+ QString join(QString sep){QString s;for(auto i:*this){if(!s.empty())s+=sep;s+=i;}return s;}
+};
+struct QStyle{enum{SP_ComputerIcon};QStyle standardIcon(int){return {};}int pixmap(int,int=0){return 1;}};
+struct QObject{
+ std::function<void()> action;
+ template<class S,class F,class L>static void connect(S*s,F,L l){s->action=l;}
+ template<class S,class F,class R,class L>static void connect(S*s,F,R*r,L l){
+ if constexpr(std::is_member_function_pointer_v<L>)s->action=[=]{(r->*l)();};else s->action=l;}
+ void fire(){if(action)action();}
+};
+struct QPaintEvent{};struct QResizeEvent{};struct QMouseEvent{int button(){return Qt::LeftButton;}};
+struct QWheelEvent{int n=120;QWheelEvent angleDelta(){return *this;}int y(){return n;}int delta(){return n;}};
+struct QWidget;
+std::vector<QWidget*> buttons,labels,edits;
+QWidget*root=nullptr;QObject*timerObj=nullptr;int period=0;
+struct QWidget:QObject{
+ QString valueText,title,css;
+ bool visible=true,icon=false,checked=false,fontSet=false;
+ int w=0,h=0,x=0,y=0;
+ QWidget(QWidget* =nullptr){}
+ QWidget(QString t,QWidget* =nullptr):valueText(t){}
+ virtual void paintEvent(QPaintEvent*){}
+ virtual void resizeEvent(QResizeEvent*){}
+ virtual void mousePressEvent(QMouseEvent*){}
+ virtual void wheelEvent(QWheelEvent*){}
+ void show(){visible=true;if(!root)root=this;paintEvent(nullptr);}
+ void hide(){visible=false;}void close(){hide();}
+ void update(){paintEvent(nullptr);}
+ int width(){return w;}int height(){return h;}
+ void move(int a,int b){x=a;y=b;}
+ void resize(int a,int b){w=a;h=b;resizeEvent(nullptr);}
+ void setFixedSize(int a,int b){resize(a,b);}
+ void setGeometry(int a,int b,int c,int d){move(a,b);resize(c,d);}
+ void setWindowTitle(QString t){title=t;}void setWindowIcon(QStyle){icon=true;}
+ QStyle*style(){static QStyle s;return &s;}
+ void setText(QString t){valueText=t;}void setPlainText(QString t){setText(t);}
+ QString text(){return valueText;}QString toPlainText(){return valueText;}
+ void append(QString t){valueText+=t;}void addItem(QString t){append(t);}
+ void clear(){valueText.clear();}
+ void setRange(int,int){}int value(){return 23;}
+ void setChecked(bool b){checked=b;}bool isChecked(){return checked;}
+ void setBuddy(QWidget*){}void setReadOnly(bool){}
+ void setStyleSheet(QString s){css=s;}
+ void setFont(int){fontSet=true;}int font(){return 0;}
+ void setPixmap(int){}void setScaledContents(bool){}void setAttribute(int,bool=true){}
+};
+struct QLabel:QWidget{template<class... A>QLabel(A...a):QWidget(a...){labels.push_back(this);}};
+struct QPushButton:QWidget{template<class... A>QPushButton(A...a):QWidget(a...){buttons.push_back(this);}void clicked(){}};
+struct QTextEdit:QWidget{template<class... A>QTextEdit(A...a):QWidget(a...){edits.push_back(this);}void textChanged(){}};
+using QTextBrowser=QTextEdit;using QLineEdit=QTextEdit;using QListWidget=QTextEdit;
+using QRadioButton=QWidget;using QGroupBox=QWidget;using QSpinBox=QWidget;using QDialog=QWidget;
+struct QTimer:QObject{void timeout(){}void start(int ms){timerObj=this;period=ms;}};
+struct QGridLayout{
+ QGridLayout(QWidget* =nullptr){}void setContentsMargins(int,int,int,int){}void setSpacing(int){}
+ template<class... T>void addWidget(T...){}
+ template<class... T>void addRow(T...){}
+};
+using QFormLayout=QGridLayout;using QVBoxLayout=QGridLayout;using QHBoxLayout=QGridLayout;
+struct QMenu{int n=0;int addAction(QString){return ++n;}int exec(int){return 1;}};
+struct QCursor{static int pos(){return 0;}};
+struct QFileDialog{
+ static QList<QString> getOpenFileNames(QWidget*){QList<QString> a;a.append("abc.txt");return a;}
+ static QString getExistingDirectory(QWidget*){return "dir";}
+};
+struct QFileInfo{QString s;QFileInfo(QString t):s(t){}QString fileName(){return s;}QString dirName(){return s;}};
+using QDir=QFileInfo;
+struct QFontDialog{static int getFont(bool*ok,int,QWidget*){*ok=true;return 1;}};
+struct QMessageBox:QWidget{
+ enum{YesRole,NoRole,RejectRole};int n=0;
+ int addButton(QString,int){return ++n;}
+ int exec(){return 1;}int clickedButton(){return 1;}
+ static void information(QWidget*,QString,QString s){if(s.find("是")!=QString::npos)puts("QT_PASS");}
+};
+struct QRect{int x,y,w,h;QRect(int a,int b,int c,int d):x(a),y(b),w(c),h(d){}};
+using QRectF=QRect;
+struct QPoint{int x,y;};
+struct QPen{QColor color;int width;QPen(QColor c,int w=1):color(c),width(w){}};
+bool circle=false,frame=false,words=false,mouth=false;int eyes=0,ink=0;
+struct QPainter{
+ enum{Antialiasing};QPainter(QWidget*){}
+ QPen pen{1};int brush=0;
+ void setRenderHint(int){}void setBrush(int x){brush=x;}
+ void setPen(QPen p){pen=p;}void setPen(int x){pen=QPen(x);}
+ template<class... T>void drawText(T...){words=true;}
+ void drawEllipse(QRect r){circle=brush==Qt::yellow&&r.w==r.h&&(CASE!=633||pen.color.v==Qt::NoPen);}
+ void drawEllipse(int a,int b,int c,int d){drawEllipse({a,b,c,d});}
+ void drawRect(QRect r){frame=pen.color.v==Qt::red&&r.w==r.h&&pen.width==1;}
+ void drawLine(int,int,int,int){if(pen.width==5)eyes++;ink=pen.color.v;}
+ void drawPolyline(QPoint*,int n){mouth=n==3;}
+};
+bool test(){
+ auto click=[](int i){buttons.at(i)->fire();};
+ auto val=[](int i){return edits.at(i)->text();};
+ if(!root)return false;
+ switch(CASE){
+ case 133:return root->visible&&root->icon;
+ case 233:click(0);if(labels.at(0)->visible)return false;click(1);return labels[0]->visible&&root->w==200;
+ case 333:click(1);if(labels.at(0)->text()!="你单击了按钮")return false;click(0);return !root->visible;
+ case 334:edits.at(0)->setText("Ada");click(0);click(0);return val(1).find("Ada")!=val(1).rfind("Ada")&&val(1).find("23")!=QString::npos;
+ case 432:click(0);click(1);click(2);return val(0)=="abc.txt"&&edits[0]->fontSet&&!edits[0]->css.empty();
+ case 433:edits.at(0)->setText("aB7");edits[0]->fire();return val(2)=="AB7"&&val(1).find("3")!=QString::npos&&val(1).find("2")!=QString::npos;
+ case 533:edits.at(0)->setText("A");click(0);edits[0]->setText("B");click(0);click(1);return val(1)=="A"&&val(2)=="B";
+ case 631:{auto l=labels.at(0);QWheelEvent e;QMouseEvent m;root->wheelEvent(&e);if(l->w<=100||l->x*2+l->w!=root->w)return false;root->mousePressEvent(&m);return l->w==100;}
+ case 632:{click(0);click(0);if(!timerObj||period!=1000)return false;timerObj->fire();auto a=buttons.at(2)->css;timerObj->fire();auto b=buttons[2]->css;click(1);return a!=b&&!val(0).empty();}
+ case 633:return circle&&frame&&words;
+ case 634:{int old=ink;click(0);return circle&&eyes>=4&&mouth&&old!=ink;}
+ }
+ return false;
+}
+struct QApplication:QWidget{
+ QApplication(int,char**){}
+ int exec(){if(test())puts("QT_PASS");return 0;}
+};
+
+
+

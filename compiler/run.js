@@ -1,0 +1,77 @@
+// binji/wasm-clang (see LICENSE and LICENSE.llvm). Only in-memory WASI.
+importScripts('shared.js')
+async function readBuffer(name){
+ const r=await fetch(name+'.bin')
+ if(!r.ok)throw Error('compiler download')
+ return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+}
+const compileStreaming=async name=>WebAssembly.compile(await readBuffer(name))
+const near=(a,b)=>Math.abs(a-b)<Math.max(.011,.003*Math.abs(b))
+function matches(id,out,src,input){
+ const nums=(out.match(/-?\d+(?:\.\d+)?(?:e[-+]?\d+)?/gi)||[]).map(Number)
+ const found=x=>nums.some(n=>near(n,x))
+ const args=[...src.slice(src.lastIndexOf('main(')).matchAll(/[(\{]\s*(-?\d+\.?\d*)\s*,\s*(-?\d+\.?\d*)\s*[)}]/g)].map(m=>[+m[1],+m[2]])
+ switch(id){
+ case '1-3-1':case '2-3-1':
+   return (id==='1-3-1'?[input.split(' ').map(Number)]:args).some(([r,h])=>found(2*Math.PI*r*(r+h))&&found(Math.PI*r*r*h))
+ case '2-3-2':
+   return nums.some((x,i)=>i>=4&&near(x,Math.hypot(nums[i-4]-nums[i-2],nums[i-3]-nums[i-1])))
+ case '3-3-1':return [...src.matchAll(/[(\{]\s*(\d+)\s*,\s*"([^"]+)"/g)].some(m=>found(+m[1])&&out.includes(m[2]))
+ case '3-3-2':return args.some(([r,a])=>found(Math.PI*r*r-a*a)||found(Math.PI*a*a-r*r))
+ case '4-3-1':{
+   const books=[...src.matchAll(/"([^"]+)"\s*,\s*(\d+\.?\d*)/g)]
+   return books.length&&found(books.length)&&books.every(m=>out.includes(m[1])&&found(+m[2]))
+ }
+ case '5-3-1':return found(97)&&found(13.25)&&found(-3)
+ case '5-3-2':return found(5)&&found(2.5)&&out.includes('Q')
+ case '5-3-4':return args.some(([a,b])=>found(a*b))&&[...src.matchAll(/Circle\s+\w+\s*[(\{](\d+\.?\d*)/g)].some(m=>found(Math.PI*m[1]*m[1]))
+ }
+ return false
+}
+onmessage=async({data:{id,src,qt}})=>{
+ let log='',stage='加载'
+ const hostWrite=s=>{log+=s;if(log.length>32000)throw Error('output limit')}
+ const api=new API({readBuffer,compileStreaming,hostWrite})
+ api.hostLog=()=>{}
+ api.hostLogAsync=(_,p)=>p
+ api.clangCommonArgs.push('-std=c++17')
+ try{
+   await Promise.all([api.ready,api.getModule('clang'),api.getModule('lld')])
+   let code=src.replace(/\bthrow\s+[^;]+;/g,"__builtin_trap();")
+   if(qt){
+     const r=await fetch('widgets.txt')
+     if(!r.ok)throw Error()
+     if(id==='4-3-3')src=src.replace(/(\w+)\.toUpper\(\)/g,'std::toupper($1)')
+     code='#define CASE '+id.replaceAll('-','')+'\n'+await r.text()+'\n'+src.replace(/^\s*#\s*include\s*[<"]Q.*$/gm,'')
+   }
+   if(id==='5-3-1'){
+     const name=src.match(/template\s*<[^>]+>\s*[\w:&\s]+?\s+(\w+)\s*\(/)?.[1]
+     if(name)code='#include <iostream>\n'+code.replace(/\bmain\s*\(/,'original_main(')+'\nint main(){ std::cout<<'+name+'(97,3)<<" "<<'+name+'(1.25,13.25)<<" "<<'+name+'(-3,-7);}'
+   }
+   stage='编译'
+   postMessage({stage})
+   await api.compile({input:'main.cc',obj:'main.o',contents:new TextEncoder().encode(code)})
+   await api.link('main.o','main.wasm')
+   const mod=await WebAssembly.compile(api.memfs.getFileContents('main.wasm'))
+   stage='运行'
+   postMessage({stage})
+   const inputs=id==='1-3-1'?['2 3','1 5','3.5 2']:['']
+   const results=[]
+   for(const input of inputs){
+     api.memfs.setStdinStr(input+'\n')
+     log=''
+     await api.run(mod,'main.wasm')
+     const out=new TextDecoder().decode(Uint8Array.from(log,c=>c.charCodeAt(0))).trim()
+     results.push({ok:qt?out.includes('QT_PASS'):!!matches(id,out,src,input),output:(input?input+' → ':'')+out.slice(0,100)})
+   }
+   const n=results.filter(x=>x.ok).length
+   postMessage({fraction:n/results.length,run:(src.includes("throw ")?"异常分支改为终止 · ":"")+(qt?'Qt 模拟交互':'C++ 运行')+'通过 '+n+'/'+results.length+(qt?'（未运行原生 Qt）':' · '+results.map(x=>x.output).join(' / '))})
+ }catch(e){
+   const err=log.replace(/\x1b\[[\d;]*m/g,'').split('\n').filter(x=>x.includes('error:')).join(' ').slice(0,150)
+   postMessage({fallback:stage==='加载'||qt&&stage==='编译',fraction:0,run:stage+'未完成 '+err})
+ }
+}
+
+
+
+
