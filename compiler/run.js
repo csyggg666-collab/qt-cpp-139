@@ -24,6 +24,19 @@ function matches(id,out,src,input){
  const found=x=>nums.some(n=>near(n,x))
  const args=[...src.slice(src.lastIndexOf('main(')).matchAll(/[(\{]\s*(-?\d+\.?\d*)\s*,\s*(-?\d+\.?\d*)\s*[)}]/g)].map(m=>[+m[1],+m[2]])
  switch(id){
+ case '8-3-1':{
+   const dates=[...src.slice(src.lastIndexOf('main(')).matchAll(/[({]\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*[)}]/g)]
+   if(dates.length<2)return false
+   const [a,b]=dates.map(([,y,m,d])=>[365*y+[0,31,59,90,120,151,181,212,243,273,304,334][m-1]+Number(d),Date.UTC(y,m-1,d)/86400000])
+   return a.some((n,i)=>found(Math.abs(n-b[i])))
+ }
+ case '8-3-2':{
+   if(args.length<6)return false
+   const area=([x,y],[u,v],[m,n])=>Math.abs((u-x)*(n-y)-(v-y)*(m-x))/2
+   const a=area(...args),b=area(...args.slice(3))
+   return found(a+b)&&found(a-b)
+ }
+ case '8-3-3':return input.split(' ').every(x=>found(+x))&&found(input[0]==='0'?6:8)
  case '1-3-1':case '2-3-1':
    return (id==='1-3-1'?[input.split(' ').map(Number)]:args).some(([r,h])=>found(2*Math.PI*r*(r+h))&&found(Math.PI*r*r*h))
  case '2-3-2':
@@ -51,10 +64,17 @@ onmessage=async({data:{id,src,qt}})=>{
    await Promise.all([api.ready,api.getModule('clang'),api.getModule('lld')])
    let code=src.replace(/\bthrow\s+[^;]+;/g,"__builtin_trap();")
    if(qt){
-     const r=await fetch('widgets.txt')
+     const r=await fetch(/^[78]-/.test(id)?'files.txt':'widgets.txt')
      if(!r.ok)throw Error()
      if(id==='4-3-3')src=src.replace(/(\w+)\.toUpper\(\)/g,'std::toupper($1)')
      code='#define CASE '+id.replaceAll('-','')+'\n'+await r.text()+'\n'+src.replace(/^\s*#\s*include\s*[<"]Q.*$/gm,'')
+   }
+   if(id==='7-3-1'){
+     // WASI file streams are limited. Exercise the same read/write loop in memory.
+     code='#include <sstream>\n#include <iostream>\n'+
+       'struct InputFile:std::istringstream{InputFile():std::istringstream("hello a"){} template<class... T> InputFile(T...):InputFile(){} template<class... T> void open(T...){} void close(){} bool is_open(){return true;}};\n'+
+       'struct OutputFile:std::ostringstream{template<class... T> OutputFile(T...){} template<class... T> void open(T...){} void close(){} bool is_open(){return true;} ~OutputFile(){std::cout<<"\\nfile="<<str();}};\n'+
+       code.replace(/\b(?:std::)?ifstream\b/g,'InputFile').replace(/\b(?:std::)?ofstream\b/g,'OutputFile')
    }
    if(id==='5-3-1'){
      const name=src.match(/template\s*<[^>]+>\s*[\w:&\s]+?\s+(\w+)\s*\(/)?.[1]
@@ -67,17 +87,17 @@ onmessage=async({data:{id,src,qt}})=>{
    const mod=await WebAssembly.compile(api.memfs.getFileContents('main.wasm'))
    stage='运行'
    postMessage({stage})
-   const inputs=id==='1-3-1'?['2 3','1 5','3.5 2']:['']
+   const inputs=id==='8-3-3'?['0 0 3 0 0 4','1 1 5 1 1 5']:id==='1-3-1'?['2 3','1 5','3.5 2']:['']
    const results=[]
    for(const input of inputs){
      api.memfs.setStdinStr(input+'\n')
      log=''
      await api.run(mod,'main.wasm')
      const out=new TextDecoder().decode(Uint8Array.from(log,c=>c.charCodeAt(0))).trim()
-     results.push({ok:qt?out.includes('QT_PASS'):!!matches(id,out,src,input),output:(input?input+' → ':'')+out.slice(0,100)})
+     results.push({ok:qt?out.includes('QT_PASS'):id==='7-3-1'?/\b7\b/.test(out)&&out.endsWith('file=hheelllloo  aa'):!!matches(id,out,src,input),output:(input?input+' → ':'')+out.slice(0,100)})
    }
    const n=results.filter(x=>x.ok).length
-   postMessage({fraction:n/results.length,run:(src.includes("throw ")?"异常分支改为终止 · ":"")+(qt?'Qt 模拟交互':'C++ 运行')+'通过 '+n+'/'+results.length+(qt?'（未运行原生 Qt）':' · '+results.map(x=>x.output).join(' / '))})
+   postMessage({fraction:n/results.length,run:(src.includes("throw ")?"异常分支改为终止 · ":"")+(qt?'Qt 模拟交互':id==='7-3-1'?'C++ 内存流模拟':'C++ 运行')+'通过 '+n+'/'+results.length+(qt?'（未运行原生 Qt）':' · '+results.map(x=>x.output).join(' / '))})
  }catch(e){
    const err=log.replace(/\x1b\[[\d;]*m/g,'').split('\n').filter(x=>x.includes('error:')).join(' ').slice(0,150)
    postMessage({fallback:stage==='加载'||qt&&stage==='编译',fraction:0,run:stage+'未完成 '+err})

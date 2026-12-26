@@ -1,0 +1,122 @@
+// In-memory controls and temporary files for the browser exercises.
+#include <string>
+#include <vector>
+#include <functional>
+#include <cstdio>
+#include <cstdlib>
+using namespace std;
+struct QString:string{
+ using string::string;
+ QString(const string&s):string(s){}
+ bool isEmpty()const{return empty();}
+ static QString number(int n){return to_string(n);}
+ static QString fromUtf8(QString s){return s;}
+ QString toUtf8()const{return *this;}
+ int toInt(bool*ok){*ok=!empty();return atoi(c_str());}
+};
+using QByteArray=QString;
+QString saved,notice;
+struct QIODevice{enum{WriteOnly=1,ReadOnly=2,Text=4};};
+struct QFile{
+ QString name;
+ QFile(QString n):name(n){}
+ bool open(int mode){return !name.empty();}
+ int write(QString s){saved=s;return s.size();}
+ QString readAll(){return saved;}
+ QString readLine(){auto i=saved.find('\n');QString line=saved.substr(0,i);saved.erase(0,i+1);return line;}
+ static bool remove(QString s){return s=="/tmp/a.txt";}
+ void close(){}
+};
+struct QSaveFile:QFile{using QFile::QFile;bool commit(){return true;}};
+struct QFileInfo{
+ QString path;
+ QFileInfo(QString s):path(s){}
+ bool isDir(){return path!="/tmp/a.txt";}
+ bool isSymLink(){return false;}
+ QString absoluteFilePath(){return path;}
+ int size(){return saved.size();}
+};
+struct QDir{
+ enum{AllEntries=1,Hidden=2,NoDotAndDotDot=4};
+ QDir(QString s=""){}
+ vector<QFileInfo> entryInfoList(int){return {QString("/tmp/a.txt"),QString("/tmp/empty"),QString("/tmp/full")};}
+ bool rmdir(QString s){return s=="/tmp/empty";}
+};
+struct QObject{
+ function<void()> action;
+ template<class F>static void connect(QObject*obj,void(QObject::*sig)(),F f){obj->action=f;}
+ template<class F>static void connect(QObject*obj,void(QObject::*sig)(),QObject*,F f){obj->action=f;}
+ void clicked(){}
+ void triggered(){}
+};
+struct QWidget:QObject{QWidget(QWidget*p=nullptr){}void show(){} void setWindowTitle(QString){} void resize(int,int){}};
+struct QFileDialog{
+ static QString getSaveFileName(QWidget*,QString="",QString="",QString=""){return "sample.txt";}
+ static QString getOpenFileName(QWidget*,QString="",QString="",QString=""){return "sample.txt";}
+ static QString getExistingDirectory(QWidget*){return "/tmp";}
+};
+struct QMessageBox{
+ static void warning(QWidget*,QString,QString){}
+ static void information(QWidget*,QString,QString s){notice+=s;}
+};
+struct QGridLayout{QGridLayout(QWidget*){}void addWidget(QWidget*,int=0,int=0,int=1,int=1){}};
+using QVBoxLayout=QGridLayout;
+vector<QObject*> buttons;
+struct QPushButton:QWidget{QPushButton(QString,QWidget*p=nullptr){buttons.push_back(this);}void click(){action();}};
+struct QAction:QObject{QAction(QString,QWidget*p=nullptr){buttons.push_back(this);}void trigger(){action();}};
+struct QMenu{
+ QMenu*addMenu(QString){return this;}
+ QAction*addAction(QString s){return new QAction(s);}
+ void addAction(QAction*){}
+ int actions(){return 0;}
+ void addActions(int){}
+};
+struct QMainWindow:QWidget{
+ QMenu m;
+ QMenu*menuBar(){return &m;}
+ QMenu*addToolBar(QString){return &m;}
+ void setCentralWidget(QWidget*){}
+};
+QString content;
+int valueNow;
+struct QTextEdit:QWidget{
+ using QWidget::QWidget;
+ void setPlainText(QString s){content=s;}
+ void setText(QString s){content=s;}
+ QString toPlainText(){return content;}
+};
+struct QSpinBox:QWidget{int value(){return valueNow;}void setValue(int n){valueNow=n;}};
+struct QAbstractItemView{enum{ExtendedSelection,MultiSelection};};
+int removed;
+struct QListWidgetItem{
+ QString s;
+ QString text(){return s;}
+ ~QListWidgetItem(){removed++;}
+};
+vector<QListWidgetItem*> items;
+struct QListWidget:QWidget{
+ void setSelectionMode(int){}
+ void clear(){items.clear();}
+ void addItem(QString s){items.push_back(new QListWidgetItem{s});}
+ vector<QListWidgetItem*> selectedItems(){return items;}
+};
+struct QApplication{
+ QApplication(int,char**){}
+ int exec(){
+  auto click=[](int i){if(i<buttons.size()&&buttons[i]->action)buttons[i]->action();};
+  content="abc\nxyz";
+  valueNow=37;
+#if CASE==733
+  click(0);click(1);
+  bool ok=items.size()==3&&removed==2&&!notice.empty();
+#else
+  click(CASE==732?0:CASE==734?2:1);
+  content="";valueNow=0;
+  click(CASE==732?1:0);
+  if(CASE==734)click(3);
+  bool ok=content=="abc\nxyz"&&(CASE!=834||valueNow==37)&&(CASE!=734||notice.find("sample.txt")!=string::npos);
+#endif
+  if(ok)puts("QT_PASS");
+  return 0;
+ }
+};
